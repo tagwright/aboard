@@ -129,6 +129,10 @@ type ProxyProviderRequest struct {
 	Mode              string   `json:"mode,omitempty"`
 	SkipPathRegex     string   `json:"skip_path_regex,omitempty"`
 	PropertyMappings  []string `json:"property_mappings,omitempty"`
+
+	// AccessTokenValidity is Authentik's timedelta string (for example
+	// "hours=24"). Empty is omitted so Authentik's default stands.
+	AccessTokenValidity string `json:"access_token_validity,omitempty"`
 }
 
 // RedirectURI is one allowed redirect entry on an OAuth2 provider.

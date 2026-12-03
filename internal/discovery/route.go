@@ -21,6 +21,8 @@ type parse struct {
 	publicCSV      string
 	hasPublicCSV   bool
 	publicIdx      map[int]string
+	sessionLength  string
+	hasSession     bool
 
 	// OIDC sub-namespace.
 	oidcSecret    string
@@ -82,6 +84,10 @@ func (p *parse) route(suffix, val string, issues *[]Issue) {
 	case strings.HasPrefix(suffix, "forwardauth.public."):
 		p.forwardKeys = append(p.forwardKeys, "aboard."+suffix)
 		p.collectIndexed(p.publicIdx, suffix, "forwardauth.public.", val, issues)
+
+	case suffix == "forwardauth.session":
+		p.sessionLength, p.hasSession = val, true
+		p.forwardKeys = append(p.forwardKeys, "aboard.forwardauth.session")
 
 	case strings.HasPrefix(suffix, "forwardauth."):
 		unknown(suffix, issues)

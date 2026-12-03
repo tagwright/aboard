@@ -144,6 +144,11 @@ const (
 	// CodeSAMLBindingInvalid is an aboard.saml.binding value that is not post or
 	// redirect.
 	CodeSAMLBindingInvalid = "saml-binding-invalid"
+
+	// CodeSessionInvalid is an aboard.forwardauth.session value that is not
+	// Authentik timedelta form (comma-separated unit=integer pairs, a positive
+	// total, such as hours=24).
+	CodeSessionInvalid = "session-invalid"
 )
 
 // Issue is a classified discovery finding for one container. It carries a

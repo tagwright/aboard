@@ -86,6 +86,13 @@ type ForwardAuthSpec struct {
 	// checks, webhooks), Authentik's skip_path_regex. From aboard.forwardauth.public.
 	PublicPaths []string
 
+	// SessionLength is the proxy provider's access_token_validity in Authentik's
+	// timedelta string form (for example "hours=24"), which for a forward_single
+	// provider is the absolute length of the outpost session. Empty means the
+	// label is absent: aboard does not send the field and Authentik's own default
+	// stands. From aboard.forwardauth.session.
+	SessionLength string
+
 	// TraefikRouters names which of the container's Traefik routers must carry
 	// the forward-auth middleware, marking a deliberate public router by
 	// omission. Empty means every host-matching router except a callback router.

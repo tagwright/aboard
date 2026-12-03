@@ -5,7 +5,9 @@ package reconcile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/tagwright/aboard/internal/authentik"
@@ -714,5 +716,83 @@ func TestReconcileAdoptTypeChangeNeverAdopts(t *testing.T) {
 	}
 	if f.called("CreateProxyProvider") || f.called("PatchProxyProvider") {
 		t.Error("a type change is never adopted, so no forward-auth provider is written")
+	}
+}
+
+// TestReconcileForwardAuthSessionLabelCreate proves aboard.forwardauth.session
+// reaches the create body as access_token_validity, alongside mode (Authentik's
+// proxy serializer wants mode in the same request).
+func TestReconcileForwardAuthSessionLabelCreate(t *testing.T) {
+	f := newFake().withFlows().withEmbedded()
+	f.groups["g-admins"] = &authentik.Group{PK: "grp-admins", Name: "g-admins"}
+	s := baseForwardSpec()
+	s.ForwardAuth.SessionLength = "hours=24"
+
+	r := New(f, testConfig(), fixedResolver("unused"))
+	if _, err := r.Reconcile(context.Background(), s); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(f.createdProxy) != 1 {
+		t.Fatalf("created proxy providers = %d, want 1", len(f.createdProxy))
+	}
+	got := f.createdProxy[0]
+	if got.AccessTokenValidity != "hours=24" {
+		t.Errorf("create access_token_validity = %q, want hours=24", got.AccessTokenValidity)
+	}
+	if got.Mode != authentik.ProxyModeForwardSingle {
+		t.Errorf("create mode = %q, want forward_single in the same body", got.Mode)
+	}
+}
+
+// TestReconcileForwardAuthSessionLabelPatch proves every PATCH of an existing
+// provider carries the label too, so the value survives a drift or recreate.
+func TestReconcileForwardAuthSessionLabelPatch(t *testing.T) {
+	f := newFake().withFlows().withEmbedded()
+	f.groups["g-admins"] = &authentik.Group{PK: "grp-admins", Name: "g-admins"}
+	s := baseForwardSpec()
+	s.ForwardAuth.SessionLength = "hours=24"
+	r := New(f, testConfig(), fixedResolver("unused"))
+	if _, err := r.Reconcile(context.Background(), s); err != nil {
+		t.Fatalf("first Reconcile: %v", err)
+	}
+	if _, err := r.Reconcile(context.Background(), s); err != nil {
+		t.Fatalf("second Reconcile: %v", err)
+	}
+	if len(f.patchedProxy) == 0 {
+		t.Fatal("second reconcile should PATCH the existing provider")
+	}
+	for pk, body := range f.patchedProxy {
+		if body.AccessTokenValidity != "hours=24" {
+			t.Errorf("patch of %d access_token_validity = %q, want hours=24", pk, body.AccessTokenValidity)
+		}
+		if body.Mode != authentik.ProxyModeForwardSingle {
+			t.Errorf("patch of %d mode = %q, want forward_single", pk, body.Mode)
+		}
+	}
+}
+
+// TestReconcileForwardAuthNoSessionLabelSendsNothing proves behavior with the
+// label absent is unchanged: the field is not in the JSON body at all.
+func TestReconcileForwardAuthNoSessionLabelSendsNothing(t *testing.T) {
+	f := newFake().withFlows().withEmbedded()
+	f.groups["g-admins"] = &authentik.Group{PK: "grp-admins", Name: "g-admins"}
+	r := New(f, testConfig(), fixedResolver("unused"))
+	for i := 0; i < 2; i++ {
+		if _, err := r.Reconcile(context.Background(), baseForwardSpec()); err != nil {
+			t.Fatalf("Reconcile %d: %v", i, err)
+		}
+	}
+	bodies := append([]authentik.ProxyProviderRequest{}, f.createdProxy...)
+	for _, b := range f.patchedProxy {
+		bodies = append(bodies, b)
+	}
+	if len(bodies) < 2 {
+		t.Fatalf("want a create and a patch body, got %d", len(bodies))
+	}
+	for _, b := range bodies {
+		raw, _ := json.Marshal(b)
+		if strings.Contains(string(raw), "access_token_validity") {
+			t.Errorf("body without the label carries access_token_validity: %s", raw)
+		}
 	}
 }

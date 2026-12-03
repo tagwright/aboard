@@ -582,6 +582,9 @@ func (r *Reconciler) convergeProxyProvider(ctx context.Context, res *Result, s s
 		ExternalHost:      "https://" + s.Host,
 		Mode:              authentik.ProxyModeForwardSingle,
 		SkipPathRegex:     strings.Join(s.ForwardAuth.PublicPaths, "\n"),
+		// Empty unless aboard.forwardauth.session is set, which omits the field
+		// and leaves Authentik's own default in place.
+		AccessTokenValidity: s.ForwardAuth.SessionLength,
 	}
 
 	// Adoption: PATCH the pre-existing provider the app points at, in place. This

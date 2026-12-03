@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/tagwright/aboard/internal/config"
@@ -271,6 +272,14 @@ func parseForwardAuth(cfg *config.Config, p *parse, sp *spec.Spec, issues *[]Iss
 		*issues = append(*issues, *iss)
 	}
 	sp.ForwardAuth.PublicPaths = public
+	if p.hasSession && sp.Provider == spec.ProviderForwardAuth {
+		if msg := checkTimedelta(p.sessionLength); msg != "" {
+			*issues = append(*issues, Issue{SeverityError, CodeSessionInvalid,
+				fmt.Sprintf("aboard.forwardauth.session %q %s", p.sessionLength, msg)})
+		} else {
+			sp.ForwardAuth.SessionLength = strings.TrimSpace(p.sessionLength)
+		}
+	}
 	sp.ForwardAuth.TraefikRouters = splitCSV(p.traefikRouters)
 	sp.Outpost = p.outpost
 }
@@ -406,4 +415,42 @@ func sortedKeys(m map[string]string) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// timedeltaUnits are the keys Authentik's timedelta string accepts.
+var timedeltaUnits = map[string]bool{
+	"weeks": true, "days": true, "hours": true, "minutes": true,
+	"seconds": true, "milliseconds": true, "microseconds": true,
+}
+
+// checkTimedelta validates Authentik's timedelta string form: comma-separated
+// unit=integer pairs such as "hours=24" or "days=1,hours=12". It returns a
+// reason when the value is not that form, or when the total is not positive,
+// and "" when the value is good. A session of zero or less would lock every
+// user out, so it is refused here rather than at Authentik.
+func checkTimedelta(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "is empty: use unit=integer, such as hours=24"
+	}
+	total := 0
+	for _, part := range strings.Split(v, ",") {
+		k, n, ok := strings.Cut(strings.TrimSpace(part), "=")
+		k, n = strings.TrimSpace(k), strings.TrimSpace(n)
+		if !ok || !timedeltaUnits[k] {
+			return "is not unit=integer pairs with a unit of weeks, days, hours, minutes, seconds, milliseconds or microseconds, such as hours=24"
+		}
+		i, err := strconv.Atoi(n)
+		if err != nil {
+			return "has a non-integer amount for " + k
+		}
+		if i < 0 {
+			return "has a negative amount for " + k
+		}
+		total += i
+	}
+	if total == 0 {
+		return "totals zero: a session needs a positive length"
+	}
+	return ""
 }

@@ -104,6 +104,7 @@ Every label in this section is a validation error under any other provider type.
 |---|---|---|---|---|
 | `aboard.outpost` | outpost name | `aboard.yml` `outpost` (`embedded`) | optional | Existing outpost to attach the provider to. Aboard never creates outposts. A nonexistent outpost is a validation error. |
 | `aboard.forwardauth.public` | csv of path regexes | none | optional | Unauthenticated paths on the provider (health checks, webhooks). Authentik's `skip_path_regex`. Use the indexed `.<n>` escape below for a value that itself contains commas. |
+| `aboard.forwardauth.session` | Authentik timedelta string | not sent, Authentik's default (`hours=1`) | optional | Length of the outpost session, Authentik's `access_token_validity`. Comma-separated `unit=integer` pairs with a unit of `weeks`, `days`, `hours`, `minutes`, `seconds`, `milliseconds` or `microseconds`, for example `hours=24` or `days=1,hours=12`. The total must be positive. Sent on create and on every update when set. When absent, aboard sends nothing and leaves the value alone, so a provider keeps whatever Authentik or an operator set. `aboard validate` rejects a bad value. |
 | `aboard.traefik.routers` | csv of router names | every host-matching router except a callback router | optional | Which of this container's Traefik routers must carry the forward-auth middleware. Names a deliberate public router by omission. An unknown router name is a validation error. Only under `proxy: traefik`. |
 
 The whole `aboard.traefik.*` sub-namespace is a validation error under

@@ -152,6 +152,18 @@ func TestDiscoverTable(t *testing.T) {
 			en(map[string]string{"aboard.provider": "oidc", "aboard.oidc.client": "public",
 				"aboard.oidc.redirect": "https://app.example.com/cb"}), ""},
 
+		// aboard.forwardauth.session: Authentik timedelta form.
+		{"session ok", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "hours=24"}), ""},
+		{"session compound ok", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "days=1,hours=12"}), ""},
+		{"session bad format", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "24h"}), CodeSessionInvalid},
+		{"session bad unit", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "months=1"}), CodeSessionInvalid},
+		{"session non-integer", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "hours=abc"}), CodeSessionInvalid},
+		{"session zero", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "hours=0"}), CodeSessionInvalid},
+		{"session negative", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": "hours=-2"}), CodeSessionInvalid},
+		{"session empty", traefikProxy(), en(map[string]string{"aboard.forwardauth.session": ""}), CodeSessionInvalid},
+		{"session under oidc", traefikProxy(), en(map[string]string{"aboard.provider": "oidc", "aboard.oidc.secret": "s",
+			"aboard.oidc.redirect": "https://app.example.com/cb", "aboard.forwardauth.session": "hours=24"}), CodeWrongProvider},
+
 		// csv and indexed escape both present.
 		{"indexed conflict", traefikProxy(),
 			en(map[string]string{"aboard.provider": "oidc", "aboard.oidc.secret": "s",
@@ -340,5 +352,22 @@ func TestDiscoverIndexedRedirectEscape(t *testing.T) {
 	want := []string{"https://app.example.com/first", "https://app.example.com/second"}
 	if !reflect.DeepEqual(sp.OIDC.Redirect, want) {
 		t.Errorf("redirect = %v, want %v", sp.OIDC.Redirect, want)
+	}
+}
+
+// TestDiscoverSessionLength proves the label lands on the spec verbatim and is
+// empty when absent.
+func TestDiscoverSessionLength(t *testing.T) {
+	base := with(hostRule("app.example.com"), map[string]string{"aboard.enable": "true"})
+	sp, issues := Discover(traefikProxy(), Input{ContainerName: "app", Labels: with(base, map[string]string{"aboard.forwardauth.session": "hours=24"})})
+	if HasError(issues) {
+		t.Fatalf("unexpected issues: %v", issues)
+	}
+	if sp.ForwardAuth.SessionLength != "hours=24" {
+		t.Errorf("SessionLength = %q, want hours=24", sp.ForwardAuth.SessionLength)
+	}
+	sp, _ = Discover(traefikProxy(), Input{ContainerName: "app", Labels: base})
+	if sp.ForwardAuth.SessionLength != "" {
+		t.Errorf("absent label SessionLength = %q, want empty", sp.ForwardAuth.SessionLength)
 	}
 }
