@@ -13,7 +13,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 fail=0
 
-for check in check-skip-budget.sh check-wiring-coverage.sh check-deadcode.sh check-testing-doc.sh check-last-run.sh; do
+for check in check-skip-budget.sh check-wiring-coverage.sh check-deadcode.sh check-testing-doc.sh check-last-run.sh check-workflow-script-modes.sh; do
   echo "=== ${check} ==="
   if ! "$here/$check"; then
     fail=1
