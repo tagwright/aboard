@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/tagwright/aboard/internal/authentik"
+	"github.com/tagwright/aboard/internal/config"
 	"github.com/tagwright/aboard/internal/discovery"
 	"github.com/tagwright/aboard/internal/spec"
 )
@@ -793,6 +794,64 @@ func TestReconcileForwardAuthNoSessionLabelSendsNothing(t *testing.T) {
 		raw, _ := json.Marshal(b)
 		if strings.Contains(string(raw), "access_token_validity") {
 			t.Errorf("body without the label carries access_token_validity: %s", raw)
+		}
+	}
+}
+
+// fleetSessionBodies reconciles spec s twice under cfg (a create, then a patch)
+// and returns every proxy provider body sent.
+func fleetSessionBodies(t *testing.T, cfg *config.Config, s spec.Spec) []authentik.ProxyProviderRequest {
+	t.Helper()
+	f := newFake().withFlows().withEmbedded()
+	f.groups["g-admins"] = &authentik.Group{PK: "grp-admins", Name: "g-admins"}
+	r := New(f, cfg, fixedResolver("unused"))
+	for i := 0; i < 2; i++ {
+		if _, err := r.Reconcile(context.Background(), s); err != nil {
+			t.Fatalf("Reconcile %d: %v", i, err)
+		}
+	}
+	if len(f.createdProxy) != 1 || len(f.patchedProxy) == 0 {
+		t.Fatalf("want one create and a patch, got %d and %d", len(f.createdProxy), len(f.patchedProxy))
+	}
+	bodies := append([]authentik.ProxyProviderRequest{}, f.createdProxy...)
+	for _, b := range f.patchedProxy {
+		bodies = append(bodies, b)
+	}
+	return bodies
+}
+
+// TestReconcileFleetSessionDefault proves the fleet default is sent on create
+// and on every PATCH when the container has no label.
+func TestReconcileFleetSessionDefault(t *testing.T) {
+	cfg := testConfig()
+	cfg.ForwardAuth.Session = "hours=24"
+	for _, b := range fleetSessionBodies(t, cfg, baseForwardSpec()) {
+		if b.AccessTokenValidity != "hours=24" {
+			t.Errorf("access_token_validity = %q, want the fleet default hours=24", b.AccessTokenValidity)
+		}
+	}
+}
+
+// TestReconcileFleetSessionLabelOverrides proves the container label wins over
+// the fleet default on create and PATCH.
+func TestReconcileFleetSessionLabelOverrides(t *testing.T) {
+	cfg := testConfig()
+	cfg.ForwardAuth.Session = "hours=24"
+	s := baseForwardSpec()
+	s.ForwardAuth.SessionLength = "hours=2"
+	for _, b := range fleetSessionBodies(t, cfg, s) {
+		if b.AccessTokenValidity != "hours=2" {
+			t.Errorf("access_token_validity = %q, want the label hours=2", b.AccessTokenValidity)
+		}
+	}
+}
+
+// TestReconcileFleetSessionNeither proves no default and no label sends nothing.
+func TestReconcileFleetSessionNeither(t *testing.T) {
+	for _, b := range fleetSessionBodies(t, testConfig(), baseForwardSpec()) {
+		raw, _ := json.Marshal(b)
+		if strings.Contains(string(raw), "access_token_validity") {
+			t.Errorf("body carries access_token_validity with neither set: %s", raw)
 		}
 	}
 }

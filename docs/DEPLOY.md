@@ -153,6 +153,14 @@ traefik:
   # so `aboard render` targets this major.
   version: 3
 
+forwardauth:
+  # Fleet default session length for every forward-auth provider aboard makes,
+  # in Authentik's timedelta form (unit=integer pairs: weeks, days, hours,
+  # minutes, seconds, milliseconds, microseconds). Sent on create and on every
+  # update. An aboard.forwardauth.session label overrides it for one container.
+  # Leave it unset to send nothing and keep Authentik's own default (hours=1).
+  # session: hours=24
+
 defaults:
   # Fleet default group list bound to every enrolled Application. Any
   # aboard.groups label REPLACES this wholesale. The listed groups must exist.

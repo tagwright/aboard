@@ -457,6 +457,16 @@ func effectiveGroups(s spec.Spec, cfg *config.Config) []string {
 	return s.Groups
 }
 
+// effectiveSession is the session length to send: the container's
+// aboard.forwardauth.session label when set, else the fleet default
+// forwardauth.session, else empty (nothing is sent).
+func effectiveSession(s spec.Spec, cfg *config.Config) string {
+	if s.ForwardAuth.SessionLength != "" {
+		return s.ForwardAuth.SessionLength
+	}
+	return strings.TrimSpace(cfg.ForwardAuth.Session)
+}
+
 // groupsScopeName is the configured OIDC groups scope-mapping name aboard
 // attaches when group-claim is on. It falls back to the fleet default when the
 // config was built without Load's defaulting (a test config), so the reconciler
@@ -582,9 +592,9 @@ func (r *Reconciler) convergeProxyProvider(ctx context.Context, res *Result, s s
 		ExternalHost:      "https://" + s.Host,
 		Mode:              authentik.ProxyModeForwardSingle,
 		SkipPathRegex:     strings.Join(s.ForwardAuth.PublicPaths, "\n"),
-		// Empty unless aboard.forwardauth.session is set, which omits the field
-		// and leaves Authentik's own default in place.
-		AccessTokenValidity: s.ForwardAuth.SessionLength,
+		// Empty unless the label or the fleet default is set, which omits the
+		// field and leaves Authentik's own default in place.
+		AccessTokenValidity: effectiveSession(s, r.cfg),
 	}
 
 	// Adoption: PATCH the pre-existing provider the app points at, in place. This

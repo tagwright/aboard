@@ -239,6 +239,12 @@ func TestValidate(t *testing.T) {
 		{"missing token", func(c *Config) { c.Authentik.Token = "" }, true},
 		{"bad proxy", func(c *Config) { c.Proxy = "caddy" }, true},
 		{"bad traefik version under traefik", func(c *Config) { c.Traefik.Version = 4 }, true},
+		{"fleet session ok", func(c *Config) { c.ForwardAuth.Session = "hours=24" }, false},
+		{"fleet session compound ok", func(c *Config) { c.ForwardAuth.Session = "days=1,hours=12" }, false},
+		{"fleet session bad format", func(c *Config) { c.ForwardAuth.Session = "24h" }, true},
+		{"fleet session bad unit", func(c *Config) { c.ForwardAuth.Session = "months=1" }, true},
+		{"fleet session zero", func(c *Config) { c.ForwardAuth.Session = "hours=0" }, true},
+		{"fleet session negative", func(c *Config) { c.ForwardAuth.Session = "hours=-2" }, true},
 		{"bad traefik version ignored under none", func(c *Config) { c.Proxy = ProxyNone; c.Traefik.Version = 4 }, false},
 	}
 	for _, tc := range tests {
@@ -297,5 +303,37 @@ func TestLoadParseError(t *testing.T) {
 	path := writeConfig(t, "authentik: [this is not a map\n")
 	if _, err := Load(path); err == nil {
 		t.Fatal("want a parse error for malformed yaml, got nil")
+	}
+}
+
+// TestLoadForwardAuthSession proves forwardauth.session loads from aboard.yml
+// verbatim, stays empty when unset, and that a bad value fails Validate.
+func TestLoadForwardAuthSession(t *testing.T) {
+	clearGlobalEnv(t)
+	write := func(extra string) string {
+		p := filepath.Join(t.TempDir(), "aboard.yml")
+		body := "authentik:\n  url: http://a:9000\n  token: tok\n" + extra
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg, err := Load(write("forwardauth:\n  session: hours=24\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if cfg.ForwardAuth.Session != "hours=24" {
+		t.Errorf("Session = %q, want hours=24", cfg.ForwardAuth.Session)
+	}
+	cfg, _ = Load(write(""))
+	if cfg.ForwardAuth.Session != "" {
+		t.Errorf("unset Session = %q, want empty", cfg.ForwardAuth.Session)
+	}
+	cfg, _ = Load(write("forwardauth:\n  session: 24h\n"))
+	if err := cfg.Validate(); err == nil {
+		t.Error("a bad fleet session must fail Validate")
 	}
 }

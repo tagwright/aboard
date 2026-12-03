@@ -18,6 +18,8 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -141,6 +143,15 @@ type Traefik struct {
 	Version    int    `yaml:"version"`
 }
 
+// ForwardAuth is the forward-auth fleet block. Session is the fleet default
+// session length for every forward-auth provider aboard manages, in Authentik's
+// timedelta string form (for example "hours=24"). Unset means aboard sends
+// nothing and Authentik's own default stands. An aboard.forwardauth.session
+// label overrides it for one container.
+type ForwardAuth struct {
+	Session string `yaml:"session"`
+}
+
 // Defaults are the fleet default access settings. Groups is the fleet default
 // group list, replaced wholesale by any aboard.groups label (Fork 5, ballast
 // retention-replaces-not-merges semantics).
@@ -187,14 +198,15 @@ type Globals struct {
 
 // Config is a parsed aboard.yml plus the loaded ABOARD_* globals.
 type Config struct {
-	Authentik Authentik `yaml:"authentik"`
-	Flows     Flows     `yaml:"flows"`
-	Outpost   string    `yaml:"outpost"`
-	OIDC      OIDC      `yaml:"oidc"`
-	SAML      SAML      `yaml:"saml"`
-	Proxy     string    `yaml:"proxy"`
-	Traefik   Traefik   `yaml:"traefik"`
-	Defaults  Defaults  `yaml:"defaults"`
+	Authentik   Authentik   `yaml:"authentik"`
+	Flows       Flows       `yaml:"flows"`
+	Outpost     string      `yaml:"outpost"`
+	OIDC        OIDC        `yaml:"oidc"`
+	SAML        SAML        `yaml:"saml"`
+	Proxy       string      `yaml:"proxy"`
+	Traefik     Traefik     `yaml:"traefik"`
+	ForwardAuth ForwardAuth `yaml:"forwardauth"`
+	Defaults    Defaults    `yaml:"defaults"`
 
 	// Runtime selects the container engine aboard drives: "docker" (the
 	// default) or "podman". Overlaid by ABOARD_RUNTIME. Both talk a
@@ -335,6 +347,12 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: traefik.version must be 2 or 3, got %d", c.Traefik.Version)
 	}
 
+	if c.ForwardAuth.Session != "" {
+		if msg := CheckTimedelta(c.ForwardAuth.Session); msg != "" {
+			return fmt.Errorf("config: forwardauth.session %q %s", c.ForwardAuth.Session, msg)
+		}
+	}
+
 	return nil
 }
 
@@ -372,4 +390,42 @@ func loadGlobals() Globals {
 // security tool must never widen its write footprint on a typo.
 func boolEnv(name string) bool {
 	return os.Getenv(name) == "true"
+}
+
+// timedeltaUnits are the keys Authentik's timedelta string accepts.
+var timedeltaUnits = map[string]bool{
+	"weeks": true, "days": true, "hours": true, "minutes": true,
+	"seconds": true, "milliseconds": true, "microseconds": true,
+}
+
+// CheckTimedelta validates Authentik's timedelta string form: comma-separated
+// unit=integer pairs such as "hours=24" or "days=1,hours=12". It returns a
+// reason when the value is not that form, or when the total is not positive,
+// and "" when the value is good. A session of zero or less would lock every
+// user out, so it is refused here rather than at Authentik.
+func CheckTimedelta(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "is empty: use unit=integer, such as hours=24"
+	}
+	total := 0
+	for _, part := range strings.Split(v, ",") {
+		k, n, ok := strings.Cut(strings.TrimSpace(part), "=")
+		k, n = strings.TrimSpace(k), strings.TrimSpace(n)
+		if !ok || !timedeltaUnits[k] {
+			return "is not unit=integer pairs with a unit of weeks, days, hours, minutes, seconds, milliseconds or microseconds, such as hours=24"
+		}
+		i, err := strconv.Atoi(n)
+		if err != nil {
+			return "has a non-integer amount for " + k
+		}
+		if i < 0 {
+			return "has a negative amount for " + k
+		}
+		total += i
+	}
+	if total == 0 {
+		return "totals zero: a session needs a positive length"
+	}
+	return ""
 }
